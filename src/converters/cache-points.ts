@@ -134,7 +134,7 @@ export function applyCachePoints(
 		}
 	}
 
-	for (const idx of profile.cacheMessages === false ? [] : userIndices.reverse()) {
+	for (const idx of userIndices.reverse()) {
 		if (budget <= 0) {
 			break;
 		}

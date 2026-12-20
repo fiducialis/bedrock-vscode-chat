@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- **Amazon Ergo-1.0 never used prompt caching.** Its profile declared no caching support, so no cache checkpoints were sent. Ergo now gets up to 4 checkpoints, placed on tools and the system prompt only, since those are the only fields AWS lists as cacheable for it.
+- **Amazon Ergo-1.0 is not sent explicit cache checkpoints.** Bedrock's Converse API rejects `cachePoint` for it (`This model doesn't support the cachePoint field`) even though the caching docs list it, so Ergo relies on its implicit prompt caching instead.
 
 ## 0.0.8
 

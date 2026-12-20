@@ -37,8 +37,6 @@ export interface ModelProfile {
 	 * is unsupported.
 	 */
 	maxCachePoints: number;
-	/** False when checkpoints are only honoured in system/tools, not messages. Defaults to true. */
-	cacheMessages?: boolean;
 }
 
 /**
@@ -191,10 +189,6 @@ export function getModelProfile(modelId: string): ModelProfile {
 					supportsToolChoice: true,
 					toolResultFormat: "text",
 					supportsTemperature: false,
-					// Ergo: 1,024-token minimum, 4 checkpoints, cacheable fields are system and tools only.
-					supportsPromptCaching: true,
-					maxCachePoints: 4,
-					cacheMessages: false,
 				};
 			}
 

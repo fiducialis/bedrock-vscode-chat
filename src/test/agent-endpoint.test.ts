@@ -171,7 +171,11 @@ suite("agent endpoint: auth and errors", () => {
 suite("agent endpoint: setup", () => {
 	test("writes only keys remote agent hosts accept", () => {
 		const entries = buildEndpointModels(
-			[modelInfo(), modelInfo({ id: `${MODEL}#think=low` }), modelInfo({ id: "amazon.nova-pro-v1:0", name: "Nova Pro", capabilities: { toolCalling: true } })],
+			[
+				modelInfo(),
+				modelInfo({ id: `${MODEL}#think=low` }),
+				modelInfo({ id: "amazon.nova-pro-v1:0", name: "Nova Pro", capabilities: { toolCalling: true } }),
+			],
 			chatCompletionsUrl("http://127.0.0.1:41870/")
 		);
 		assert.strictEqual(entries.length, 2, "effort variants are not separate models");
@@ -179,7 +183,23 @@ suite("agent endpoint: setup", () => {
 		assert.strictEqual(entries[0].maxInputTokens + entries[0].maxOutputTokens, 200000);
 		assert.strictEqual(entries[0].defaultReasoningEffort, "high");
 		assert.strictEqual(entries[1].supportsReasoningEffort, undefined);
-		const allowed = new Set(["id", "name", "url", "toolCalling", "vision", "maxInputTokens", "maxOutputTokens", "supportsReasoningEffort", "defaultReasoningEffort"]);
+		// An output ceiling that is most of the window is capped, leaving room for input.
+		const [lopsided] = buildEndpointModels(
+			[modelInfo({ id: "qwen.x", maxInputTokens: 262144, maxOutputTokens: 235929 })],
+			"u"
+		);
+		assert.deepStrictEqual([lopsided.maxInputTokens, lopsided.maxOutputTokens], [196608, 65536]);
+		const allowed = new Set([
+			"id",
+			"name",
+			"url",
+			"toolCalling",
+			"vision",
+			"maxInputTokens",
+			"maxOutputTokens",
+			"supportsReasoningEffort",
+			"defaultReasoningEffort",
+		]);
 		for (const entry of entries) {
 			for (const key of Object.keys(entry)) {
 				assert.ok(allowed.has(key), `unexpected key ${key}`);

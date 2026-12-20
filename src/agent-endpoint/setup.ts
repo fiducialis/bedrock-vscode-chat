@@ -74,10 +74,19 @@ export function buildEndpointModels(
 			continue;
 		}
 		seen.add(model.id);
-		const maxOutputTokens = Math.max(1, Math.floor(model.maxOutputTokens));
-		const maxInputTokens = Math.max(1, Math.floor(model.maxInputTokens) - maxOutputTokens);
-		const effort = (model as { configurationSchema?: { properties?: Record<string, { enum?: unknown[]; default?: unknown }> } })
-			.configurationSchema?.properties?.[REASONING_EFFORT_CONFIG_KEY];
+		// The window is input + output. Some discovered output ceilings are most
+		// of the window, which would leave the harness a tiny input budget and
+		// make it compact constantly, so output is capped at a quarter of the
+		// window when it would otherwise take more than half.
+		const window = Math.max(2, Math.floor(model.maxInputTokens));
+		let maxOutputTokens = Math.max(1, Math.floor(model.maxOutputTokens));
+		if (maxOutputTokens > window / 2) {
+			maxOutputTokens = Math.max(1, Math.floor(window / 4));
+		}
+		const maxInputTokens = Math.max(1, window - maxOutputTokens);
+		const effort = (
+			model as { configurationSchema?: { properties?: Record<string, { enum?: unknown[]; default?: unknown }> } }
+		).configurationSchema?.properties?.[REASONING_EFFORT_CONFIG_KEY];
 		const efforts = effort?.enum?.filter((value): value is string => typeof value === "string");
 		entries.push({
 			id: model.id,
@@ -103,35 +112,38 @@ export function chatCompletionsUrl(base: string): string {
 	return `${base.replace(/\/+$/, "")}/v1/chat/completions`;
 }
 
-/** A commented example of the whole provider group, for the setup document. */
+/** A commented snippet of the `models` array only, for the setup document. */
 export function setupDocument(models: readonly CustomEndpointModel[], url: string): string {
-	const group = {
-		name: ENDPOINT_GROUP_NAME,
-		vendor: "customendpoint",
-		apiKey: "${input:chat.lm.secret.…}",
-		apiType: "chat-completions",
-		models,
-	};
 	return [
 		"// AWS Bedrock agent endpoint for the Copilot harness on a remote agent host",
 		"// (Codespaces, SSH, WSL, dev containers).",
 		"//",
 		`// Endpoint: ${url}`,
 		"//",
-		"// 1. Run \"Chat: Manage Language Models\", select Add Models > Custom Endpoint.",
+		'// 1. Run "Chat: Manage Language Models", select Add Models > Custom Endpoint.',
 		`//    Name the group "${ENDPOINT_GROUP_NAME}", paste the API key (already on your`,
-		"//    clipboard, or run \"AWS Bedrock: Copy Agent Endpoint API Key\") and choose",
+		'//    clipboard, or run "AWS Bedrock: Copy Agent Endpoint API Key") and choose',
 		"//    Chat Completions.",
-		"// 2. VS Code opens chatLanguageModels.json. Replace that group's \"models\" with",
-		"//    the \"models\" array below. Keep the \"apiKey\" VS Code wrote: it refers to the",
-		"//    key in secret storage, which is the only place remote hosts take keys from.",
-		"// 3. Make sure chat.agentHost.byokModels.enabled and",
-		"//    chat.agentHost.byokModels.directEndpoints.enabled are on, then start a",
-		"//    Copilot harness session and pick a model from the group.",
+		"// 2. VS Code opens chatLanguageModels.json. In the group it just wrote, replace",
+		'//    ONLY the value of "models" with the array below. Leave the group\'s',
+		'//    "name", "vendor" and "apiKey" exactly as VS Code wrote them. The group',
+		"//    should end up looking like this:",
+		"//",
+		"//      {",
+		`//        "name": "${ENDPOINT_GROUP_NAME}",`,
+		'//        "vendor": "customendpoint",',
+		'//        "apiKey": "${input:chat.lm.secret.<id VS Code generated>}",',
+		'//        "apiType": "chat-completions",',
+		'//        "models": [ ...the array below... ]',
+		"//      }",
+		"//",
+		"// 3. Turn on chat.agentHost.byokModels.enabled and",
+		"//    chat.agentHost.byokModels.directEndpoints.enabled in your User settings",
+		"//    (not Remote or Workspace settings), then start a Copilot harness session.",
 		"//",
 		"// Don't add modelOptions, requestHeaders or streaming to these entries: any of",
 		"// them keeps a model off remote agent hosts. Remove models you don't want.",
-		JSON.stringify(group, null, 2),
+		JSON.stringify(models, null, 2),
 		"",
 	].join("\n");
 }

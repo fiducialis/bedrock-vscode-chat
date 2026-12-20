@@ -181,8 +181,16 @@ export class AgentEndpointServer {
 			return;
 		}
 
-		if (!credentialMatches(requestCredential(req.headers), await this.getApiKey())) {
-			logger.warn(`[Agent Endpoint] Rejected ${req.method} ${path}: missing or wrong API key`);
+		const presented = requestCredential(req.headers);
+		if (!credentialMatches(presented, await this.getApiKey())) {
+			// Never log the key itself, only enough to tell the two failure modes apart.
+			logger.warn(
+				`[Agent Endpoint] Rejected ${req.method} ${path}: ` +
+					(presented
+						? `wrong API key (${presented.length} chars, starts "${presented.slice(0, 4)}"; ` +
+							`the endpoint's key starts "bedrock-endpoint-"). Re-enter the key in Chat: Manage Language Models.`
+						: "no API key sent. The Custom Endpoint group's apiKey is missing or empty.")
+			);
 			this.sendJson(res, 401, errorBody(new EndpointError(401, "Invalid API key.", "authentication_error")));
 			return;
 		}

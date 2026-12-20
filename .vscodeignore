@@ -22,3 +22,5 @@ CLAUDE.md
 assets/demo.gif
 docs/**
 scripts/**
+.mcp.json
+.devcontainer/**

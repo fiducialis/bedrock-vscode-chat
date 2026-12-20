@@ -15,6 +15,7 @@ import { convertTools } from "../converters/tools";
 import { buildRequestInput } from "../converters/request";
 import { getModelProfile } from "../profiles";
 import { decodeVariantId, resolveThinkingForTurn } from "../thinking-variants";
+import { readConfiguredEffort, reportUsage } from "../copilot-harness";
 import {
 	validateRequest,
 	describeThinkingBudgetConflict,
@@ -161,10 +162,16 @@ export class ChatRequestHandler {
 			const modelId = variant.baseId;
 
 			const profile = getModelProfile(modelId);
-			const thinking = resolveThinkingForTurn(variant.effort, {
-				enabled: this.configService.isThinkingEnabled(),
-				effort: this.configService.getThinkingEffort(),
-			});
+			// An effort baked into a variant ID wins. Otherwise use the effort chosen
+			// through the model configuration, which is how the Copilot harness and the
+			// model picker's effort control express it.
+			const thinking = resolveThinkingForTurn(
+				variant.effort ?? readConfiguredEffort(options, this.modelService.getAdvertisedEffortDefault()),
+				{
+					enabled: this.configService.isThinkingEnabled(),
+					effort: this.configService.getThinkingEffort(),
+				}
+			);
 			const thinkingRequested = thinking.enabled;
 			const thinkingPossible = thinkingRequested && profile.thinkingApi !== "none";
 
@@ -172,6 +179,7 @@ export class ChatRequestHandler {
 				// Only replay reasoning when it will actually be needed. Sending it to
 				// a request that has thinking off is a validation error.
 				reasoningByToolUseId: thinkingPossible ? this.reasoningByToolUseId : undefined,
+				replayReasoningParts: thinkingPossible,
 			});
 			validateRequest(messages);
 
@@ -319,6 +327,12 @@ export class ChatRequestHandler {
 				thinkingDisplay: built.thinkingEnabled ? this.configService.getThinkingDisplay() : "hidden",
 			});
 			logger.log("[Chat Request Handler] Finished processing stream");
+
+			// Copilot reads token usage from this part: the Copilot harness for its
+			// context meter and the local harness for its usage display.
+			if (!token.isCancellationRequested) {
+				reportUsage(trackingProgress, result.usage);
+			}
 
 			this.usageTracker.record({
 				modelId,

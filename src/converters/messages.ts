@@ -10,6 +10,7 @@ import type {
 } from "../types";
 import { logger } from "../logger";
 import { getModelProfile } from "../profiles";
+import { reasoningFromPart } from "../copilot-harness";
 
 function isToolResultPart(value: unknown): value is { callId: string; content?: ReadonlyArray<unknown> } {
 	if (!value || typeof value !== "object") {
@@ -99,6 +100,15 @@ export interface ConvertMessagesOptions {
 	 * whichever assistant message carries that toolUse gets its reasoning restored.
 	 */
 	reasoningByToolUseId?: ReadonlyMap<string, ReasoningBlock[]>;
+	/**
+	 * Replay signed reasoning carried in the messages themselves, as thinking
+	 * parts with signature metadata. This is how the Copilot harness hands
+	 * reasoning back, since it owns the conversation and can outlive the window
+	 * that holds `reasoningByToolUseId`. When a message carries it, it is used
+	 * instead of the map. Leave this off when thinking is off for the turn,
+	 * because Bedrock rejects reasoning sent to a request without it.
+	 */
+	replayReasoningParts?: boolean;
 }
 
 export function convertMessages(
@@ -121,6 +131,7 @@ export function convertMessages(
 		const imageBlocks: BedrockImageBlock[] = [];
 		const toolCalls: BedrockToolUseBlock[] = [];
 		const toolResults: BedrockToolResultBlock[] = [];
+		const carriedReasoning: ReasoningBlock[] = [];
 
 		for (const part of m.content ?? []) {
 			if (part instanceof vscode.LanguageModelTextPart) {
@@ -184,6 +195,11 @@ export function convertMessages(
 						content,
 					},
 				});
+			} else if (m.role === vscode.LanguageModelChatMessageRole.Assistant) {
+				const block = reasoningFromPart(part);
+				if (block) {
+					carriedReasoning.push(block);
+				}
 			}
 		}
 
@@ -192,7 +208,11 @@ export function convertMessages(
 			const content: BedrockContentBlock[] = [];
 			// Reasoning has to lead the message; Anthropic rejects a thinking block
 			// that follows text or a tool use.
-			content.push(...replayReasoning(toolCalls, options.reasoningByToolUseId));
+			content.push(
+				...(options.replayReasoningParts && carriedReasoning.length > 0
+					? reasoningBlocksToContent(carriedReasoning)
+					: replayReasoning(toolCalls, options.reasoningByToolUseId))
+			);
 			const combinedText = textParts.join("");
 			if (combinedText) {
 				content.push({ text: combinedText });
@@ -265,17 +285,21 @@ function replayReasoning(
 		if (!blocks || blocks.length === 0) {
 			continue;
 		}
-		return blocks.map((b) =>
-			b.redactedContent
-				? ({ reasoningContent: { redactedContent: b.redactedContent } } as BedrockContentBlock)
-				: ({
-						reasoningContent: {
-							reasoningText: { text: b.text, ...(b.signature ? { signature: b.signature } : {}) },
-						},
-					} as BedrockContentBlock)
-		);
+		return reasoningBlocksToContent(blocks);
 	}
 	return [];
+}
+
+function reasoningBlocksToContent(blocks: readonly ReasoningBlock[]): BedrockContentBlock[] {
+	return blocks.map((b) =>
+		b.redactedContent
+			? ({ reasoningContent: { redactedContent: b.redactedContent } } as BedrockContentBlock)
+			: ({
+					reasoningContent: {
+						reasoningText: { text: b.text, ...(b.signature ? { signature: b.signature } : {}) },
+					},
+				} as BedrockContentBlock)
+	);
 }
 
 /**

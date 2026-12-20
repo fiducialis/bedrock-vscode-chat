@@ -185,12 +185,13 @@ export function getModelProfile(modelId: string): ModelProfile {
 
 			if (modelId.includes('ergo')) {
 				return {
+					...defaultProfile,
 					supportsToolChoice: true,
-					toolResultFormat: 'text',
+					toolResultFormat: "text",
 					supportsTemperature: false,
 				};
 			}
-			
+
 			return defaultProfile;
 
 		case 'cohere':

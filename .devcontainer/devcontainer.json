@@ -5,6 +5,7 @@
     "ghcr.io/flexwie/devcontainer-features/op:1": {},
     "ghcr.io/devcontainers/features/docker-in-docker:4": {},
     "ghcr.io/devcontainers/features/node:2": {},
+    "ghcr.io/devcontainers/features/python:1": {},
     "ghcr.io/devcontainers-extra/features/uv:1": {}
   },
   "customizations": {

@@ -3,6 +3,7 @@ import type { ConverseStreamOutput } from "@aws-sdk/client-bedrock-runtime";
 import { ToolCallBufferManager } from "./tool-buffer";
 import { createThinkingReporter, type ThinkingDisplay } from "./thinking";
 import type { ReasoningBlock, StreamResult } from "./types";
+import { reasoningToMetadata } from "./copilot-harness";
 import { logger } from "./logger";
 
 /**
@@ -100,7 +101,8 @@ export class StreamProcessor {
 					} else if (event.contentBlockStop) {
 						const idx = event.contentBlockStop.contentBlockIndex ?? 0;
 						if (idx === reasoningIndex) {
-							thinking.end();
+							thinking.end(reasoningToMetadata(currentReasoning()));
+							reasoningIndex = undefined;
 						}
 						await toolBuffer.tryEmit(idx, progress, true);
 					} else if (event.messageStop) {

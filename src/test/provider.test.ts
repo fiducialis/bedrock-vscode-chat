@@ -57,6 +57,17 @@ import {
 	OFF_VARIANT,
 } from "../thinking-variants";
 import type { BedrockMessage, BedrockSystemBlock, BedrockToolResultBlock } from "../types";
+import {
+	withEffortConfiguration,
+	readConfiguredEffort,
+	advertisedEffortDefault,
+	toUsagePayload,
+	reportUsage,
+	reasoningToMetadata,
+	reasoningFromPart,
+	REASONING_EFFORT_CONFIG_KEY,
+	USAGE_MIME_TYPE,
+} from "../copilot-harness";
 
 /** Shape of the provider-specific fields the request builder attaches. */
 interface AdditionalFields {
@@ -2587,6 +2598,144 @@ suite("Bedrock Chat Provider Extension", () => {
 			const base = getModelProfile(SONNET);
 			const viaVariant = getModelProfile(decodeVariantId(encodeVariantId(SONNET, "high")).baseId);
 			assert.deepEqual(viaVariant, base);
+		});
+	});
+
+	suite("copilot harness", () => {
+		const SONNET = "anthropic.claude-sonnet-4-6";
+		type WithSchema = vscode.LanguageModelChatInformation & {
+			configurationSchema?: { properties: Record<string, { enum: string[]; default: string }> };
+		};
+		const schemaOf = (info: vscode.LanguageModelChatInformation) =>
+			(info as WithSchema).configurationSchema?.properties[REASONING_EFFORT_CONFIG_KEY];
+
+		test("advertises an effort configuration on reasoning models only", () => {
+			const decorated = withEffortConfiguration(modelInfo(SONNET, "Sonnet"), { enabled: true, effort: "high" });
+			assert.deepEqual(schemaOf(decorated)?.enum, ["none", "low", "medium", "high", "xhigh"]);
+			assert.equal(schemaOf(decorated)?.default, "high");
+
+			const plain = withEffortConfiguration(modelInfo("amazon.nova-pro-v1:0", "Nova"), {
+				enabled: true,
+				effort: "high",
+			});
+			assert.equal(schemaOf(plain), undefined);
+		});
+
+		test("the advertised default is none while thinking is off, so picking a model does not enable it", () => {
+			const decorated = withEffortConfiguration(modelInfo(SONNET, "Sonnet"), { enabled: false, effort: "high" });
+			assert.equal(schemaOf(decorated)?.default, "none");
+			assert.equal(advertisedEffortDefault({ enabled: false, effort: "high" }), "none");
+		});
+
+		test("variant rows carry no effort configuration", () => {
+			const decorated = withEffortConfiguration(modelInfo(SONNET, "Sonnet"), { enabled: true, effort: "medium" });
+			const expanded = expandEffortVariants(decorated, { thinkingEnabledByDefault: true });
+			assert.ok(schemaOf(expanded[0]), "plain row keeps the control");
+			for (const v of expanded.slice(1)) {
+				assert.equal(schemaOf(v), undefined, `${v.id} should not carry the control`);
+			}
+			assert.equal(schemaOf(withEffortConfiguration(expanded[2], { enabled: true, effort: "medium" })), undefined);
+		});
+
+		test("reads the configured effort and maps foreign levels", () => {
+			const read = (v: unknown, def?: string) =>
+				readConfiguredEffort({ modelConfiguration: { reasoningEffort: v } }, def);
+			assert.equal(read("high"), "high");
+			assert.equal(read("none"), OFF_VARIANT);
+			assert.equal(read("minimal"), "low");
+			assert.equal(read("max"), "xhigh");
+			assert.equal(read("bogus"), undefined);
+			assert.equal(read(3), undefined);
+			assert.equal(readConfiguredEffort({}), undefined);
+			assert.equal(readConfiguredEffort(undefined), undefined);
+		});
+
+		test("a value equal to the advertised default defers to the live settings", () => {
+			// The harness always sends the default; the list is not refreshed when the
+			// status bar changes the effort, so the snapshot may be stale.
+			const opts = { modelConfiguration: { reasoningEffort: "medium" } };
+			assert.equal(readConfiguredEffort(opts, "medium"), undefined);
+			assert.equal(readConfiguredEffort(opts, "high"), "medium");
+			// Resolution then falls through to the current defaults.
+			const resolved = resolveThinkingForTurn(readConfiguredEffort(opts, "medium"), { enabled: true, effort: "xhigh" });
+			assert.equal(resolved.effort, "xhigh");
+		});
+
+		test("a configured none turns reasoning off over an enabled default", () => {
+			const effort = readConfiguredEffort({ modelConfiguration: { reasoningEffort: "none" } }, "medium");
+			assert.equal(resolveThinkingForTurn(effort, { enabled: true, effort: "medium" }).enabled, false);
+		});
+
+		test("usage payload counts cached tokens as prompt tokens", () => {
+			assert.deepEqual(
+				toUsagePayload({ inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 1000, cacheWriteInputTokens: 10 }),
+				{
+					prompt_tokens: 1110,
+					completion_tokens: 50,
+					total_tokens: 1160,
+					prompt_tokens_details: { cached_tokens: 1000 },
+				}
+			);
+		});
+
+		test("reports usage as a data part", () => {
+			const parts: unknown[] = [];
+			reportUsage({ report: (p) => parts.push(p) }, { inputTokens: 1, outputTokens: 2 });
+			reportUsage({ report: (p) => parts.push(p) }, undefined);
+			assert.equal(parts.length, 1);
+			const part = parts[0] as vscode.LanguageModelDataPart;
+			assert.equal(part.mimeType, USAGE_MIME_TYPE);
+			assert.equal(JSON.parse(new TextDecoder().decode(part.data)).total_tokens, 3);
+		});
+
+		test("reasoning metadata round-trips a signature and redacted content", () => {
+			const signed = reasoningFromPart({
+				value: "thought",
+				metadata: reasoningToMetadata({ text: "thought", signature: "sig" }),
+			});
+			assert.deepEqual(signed, { text: "thought", signature: "sig" });
+
+			const bytes = new Uint8Array([1, 2, 3]);
+			const redacted = reasoningFromPart({
+				value: "",
+				metadata: reasoningToMetadata({ text: "", redactedContent: bytes }),
+			});
+			assert.deepEqual(Array.from(redacted?.redactedContent ?? []), [1, 2, 3]);
+
+			assert.equal(reasoningToMetadata({ text: "unsigned" }), undefined);
+		});
+
+		test("ignores parts that are not signed thinking parts", () => {
+			assert.equal(reasoningFromPart(new vscode.LanguageModelTextPart("hi")), undefined);
+			assert.equal(reasoningFromPart({ value: "x" }), undefined);
+			assert.equal(reasoningFromPart({ value: "x", metadata: {} }), undefined);
+			assert.equal(reasoningFromPart({ callId: "c", metadata: { signature: "s" } }), undefined);
+			assert.equal(reasoningFromPart({ value: ["a", "b"], metadata: { signature: "s" } })?.text, "ab");
+		});
+
+		test("replays signed reasoning carried in the messages, ahead of the tool call", () => {
+			const thinkingPart = { value: "plan", metadata: { signature: "sig-1" } };
+			const messages = [
+				vscode.LanguageModelChatMessage.User("go"),
+				{
+					role: vscode.LanguageModelChatMessageRole.Assistant,
+					name: undefined,
+					content: [thinkingPart, new vscode.LanguageModelToolCallPart("call-1", "read", {})],
+				},
+				vscode.LanguageModelChatMessage.User([
+					new vscode.LanguageModelToolResultPart("call-1", [new vscode.LanguageModelTextPart("ok")]),
+				]),
+			] as unknown as vscode.LanguageModelChatRequestMessage[];
+
+			const replayed = convertMessages(messages, SONNET, { replayReasoningParts: true }).messages[1];
+			assert.deepEqual(replayed.content[0], {
+				reasoningContent: { reasoningText: { text: "plan", signature: "sig-1" } },
+			});
+			assert.ok("toolUse" in replayed.content[1]);
+
+			// With thinking off for the turn, nothing is replayed: Bedrock would reject it.
+			const off = convertMessages(messages, SONNET, {}).messages[1];
+			assert.ok(off.content.every((b) => !("reasoningContent" in b)));
 		});
 	});
 });

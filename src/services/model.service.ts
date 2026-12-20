@@ -7,6 +7,7 @@ import { AuthenticationService } from "./authentication.service";
 import { ConfigurationService } from "./configuration.service";
 import { getModelProfile, parseClaudeVersion } from "../profiles";
 import { THINKING_EFFORTS, encodeVariantId, OFF_VARIANT } from "../thinking-variants";
+import { withEffortConfiguration, advertisedEffortDefault } from "../copilot-harness";
 import { logger } from "../logger";
 
 const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
@@ -203,12 +204,17 @@ export function expandEffortVariants(
 		tooltip: `${info.tooltip ?? "AWS Bedrock"} • reasoning effort follows the Bedrock status bar`,
 	};
 
+	// A variant fixes its effort in its ID, so an effort control on it would be
+	// one the ID silently overrides. Only the plain row keeps it.
+	const variantInfo = { ...info } as LanguageModelChatInformation & { configurationSchema?: unknown };
+	delete variantInfo.configurationSchema;
+
 	// First, mirroring the status-bar quick pick where "off" leads: the list then
 	// reads as ascending cost, and the cheapest choice is the easiest to reach.
 	const offRow: LanguageModelChatInformation[] = options.thinkingEnabledByDefault
 		? [
 				{
-					...info,
+					...variantInfo,
 					id: encodeVariantId(info.id, OFF_VARIANT),
 					name: `${info.name} · think off`,
 					detail: `${info.detail ?? ""} • think: off`.replace(/^ • /, ""),
@@ -221,7 +227,7 @@ export function expandEffortVariants(
 		base,
 		...offRow,
 		...THINKING_EFFORTS.map((effort) => ({
-			...info,
+			...variantInfo,
 			id: encodeVariantId(info.id, effort),
 			name: `${info.name} · think ${effort}`,
 			detail: `${info.detail ?? ""} • think: ${effort}`.replace(/^ • /, ""),
@@ -253,6 +259,17 @@ export class ModelService {
 	private ceilings = new Map<string, ResolvedCeiling>();
 	/** Cached input ceilings, for the same reason. */
 	private inputCeilings = new Map<string, number>();
+	/**
+	 * The `reasoningEffort` default the last discovery advertised. A request
+	 * carrying exactly this value most likely comes from a picker nobody touched,
+	 * so the live settings apply rather than a snapshot that may be stale.
+	 */
+	private advertisedEffortDefault: string | undefined;
+
+	/** See {@link advertisedEffortDefault}. */
+	getAdvertisedEffortDefault(): string | undefined {
+		return this.advertisedEffortDefault;
+	}
 
 	constructor(
 		private readonly authService: AuthenticationService,
@@ -370,6 +387,11 @@ export class ModelService {
 		// The "think off" variant only earns a row when there is a default for it to
 		// override; read once here rather than per model.
 		const thinkingEnabledByDefault = this.configService.isThinkingEnabled();
+		const thinkingDefaults = {
+			enabled: thinkingEnabledByDefault,
+			effort: this.configService.getThinkingEffort(),
+		};
+		this.advertisedEffortDefault = advertisedEffortDefault(thinkingDefaults);
 
 		for (const m of models) {
 			if (!m.responseStreamingSupported || !m.outputModalities.includes("TEXT")) {
@@ -399,7 +421,11 @@ export class ModelService {
 				// The table is a floor, not the model's real limit. Say so once per
 				// model rather than leaving the user to wonder why long responses stop.
 				tableFallbacks.push(`${m.modelId} (assuming ${maxOutput})`);
-			} else if (ceiling.source === "openrouter" && ceiling.tableValue !== undefined && maxOutput > ceiling.tableValue) {
+			} else if (
+				ceiling.source === "openrouter" &&
+				ceiling.tableValue !== undefined &&
+				maxOutput > ceiling.tableValue
+			) {
 				logger.log(
 					`[Model Service] ${m.modelId}: using OpenRouter's ${maxOutput} output-token ceiling ` +
 						`instead of the conservative built-in ${ceiling.tableValue}.`
@@ -409,20 +435,27 @@ export class ModelService {
 			this.inputCeilings.set(m.modelId, maxInput);
 			const vision = m.inputModalities.includes("IMAGE");
 
-			const modelInfo: LanguageModelChatInformation = {
-				id: m.modelId,
-				name: m.modelName,
-				tooltip: `AWS Bedrock - ${m.providerName}${hasInferenceProfile ? ' (Cross-Region)' : ''}`,
-				detail: `${m.providerName} • ${hasInferenceProfile ? 'Multi-Region' : region}`,
-				family: "bedrock",
-				version: "1.0.0",
-				maxInputTokens: maxInput,
-				maxOutputTokens: maxOutput,
-				capabilities: {
-					toolCalling: true,
-					imageInput: vision,
-				},
-			};
+			const modelInfo: LanguageModelChatInformation = withEffortConfiguration(
+				{
+					id: m.modelId,
+					name: m.modelName,
+					tooltip: `AWS Bedrock - ${m.providerName}${hasInferenceProfile ? " (Cross-Region)" : ""}`,
+					detail: `${m.providerName} • ${hasInferenceProfile ? "Multi-Region" : region}`,
+					family: "bedrock",
+					version: "1.0.0",
+					maxInputTokens: maxInput,
+					maxOutputTokens: maxOutput,
+					capabilities: {
+						toolCalling: true,
+						imageInput: vision,
+					},
+					// The Copilot harness only routes models marked BYOK through its bridge.
+					// VS Code infers this for third-party providers already; saying it
+					// explicitly keeps that from depending on the inference.
+					isBYOK: true,
+				} as LanguageModelChatInformation,
+				thinkingDefaults
+			);
 			if (showVariants) {
 				infos.push(...expandEffortVariants(modelInfo, { thinkingEnabledByDefault }));
 			} else {

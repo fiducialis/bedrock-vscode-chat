@@ -9,7 +9,11 @@ import { logger } from "./logger";
  */
 export type ThinkingDisplay = "hidden" | "native" | "text";
 
-type ThinkingPartCtor = new (value: string | string[], id?: string) => vscode.LanguageModelResponsePart;
+type ThinkingPartCtor = new (
+	value: string | string[],
+	id?: string,
+	metadata?: Record<string, unknown>
+) => vscode.LanguageModelResponsePart;
 
 let cachedCtor: ThinkingPartCtor | null | undefined;
 
@@ -38,7 +42,20 @@ export function resetThinkingPartCache(): void {
 
 export interface ThinkingReporter {
 	delta(text: string): void;
-	end(): void;
+	/**
+	 * Close the current reasoning block. `metadata` (a signature or redacted
+	 * payload) is attached to the block's native thinking part, so a harness that
+	 * replays the conversation itself, such as the Copilot harness, can send the
+	 * signed reasoning back. The markdown fallback ignores it.
+	 */
+	end(metadata?: Record<string, unknown>): void;
+}
+
+let blockCounter = 0;
+
+function nextBlockId(): string {
+	blockCounter = (blockCounter + 1) % Number.MAX_SAFE_INTEGER;
+	return `bedrock_rs_${Date.now().toString(36)}_${blockCounter.toString(36)}`;
 }
 
 const DETAILS_OPEN = "\n<details>\n<summary>Reasoning</summary>\n\n";
@@ -61,15 +78,29 @@ export function createThinkingReporter(
 	const Ctor = display === "native" ? getThinkingPartCtor() : null;
 
 	if (Ctor) {
+		// One ID per reasoning block. Consumers merge parts that share an ID, so the
+		// signature reported at the end lands on the same block as its text.
+		let blockId: string | undefined;
+		const report = (text: string, metadata?: Record<string, unknown>) => {
+			try {
+				progress.report(metadata ? new Ctor(text, blockId, metadata) : new Ctor(text, blockId));
+			} catch (e) {
+				logger.warn("[Thinking] Failed to report thinking part", e);
+			}
+		};
 		return {
 			delta: (text) => {
-				try {
-					progress.report(new Ctor(text));
-				} catch (e) {
-					logger.warn("[Thinking] Failed to report thinking part", e);
-				}
+				blockId ??= nextBlockId();
+				report(text);
 			},
-			end: () => {},
+			end: (metadata) => {
+				if (metadata) {
+					// A redacted block streams no text, so it may not have an ID yet.
+					blockId ??= nextBlockId();
+					report("", metadata);
+				}
+				blockId = undefined;
+			},
 		};
 	}
 

@@ -1,0 +1,31 @@
+{
+	"mcpServers": {
+		"io.github.github/github-mcp-server": {
+			"type": "stdio",
+			"command": "docker",
+			"args": [
+				"run",
+				"-i",
+				"--rm",
+				"-p",
+				"127.0.0.1:8085:8085",
+				"-e",
+				"GITHUB_OAUTH_CALLBACK_PORT=8085",
+				"ghcr.io/github/github-mcp-server:1.12.2"
+			],
+			"gallery": "https://api.mcp.github.com",
+			"version": "1.12.2"
+		},
+		"aws-mcp": {
+			"command": "uvx",
+			"timeout": 100000,
+			"transport": "stdio",
+			"args": [
+				"mcp-proxy-for-aws@1.6.3",
+				"https://aws-mcp.us-east-1.api.aws/mcp",
+				"--metadata",
+				"AWS_REGION=us-west-2"
+			]
+		}
+	}
+}

@@ -4,6 +4,12 @@ All notable changes to the AWS Bedrock Provider for GitHub Copilot Chat extensio
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.0.8
+
+### Added
+
+- **Agent endpoint for the Copilot harness on remote agent hosts** (Codespaces, SSH, WSL, dev containers). A remote agent host can't reach extension-provided models, only endpoints it calls itself, so the extension can now serve the same models as an OpenAI Chat Completions endpoint on `127.0.0.1` inside the remote, registered as a built-in Custom Endpoint. Requests run through the same handler as chat, so thinking, the effort picker (`reasoning_effort`), prompt caching, token limits, usage reporting and signed-reasoning replay behave the same. Reasoning streams as `reasoning_content`. Off by default (`agentEndpoint.enabled`, machine-scoped); **AWS Bedrock: Set Up Agent Endpoint for Remote Copilot Harness** enables it, copies the API key and generates model entries limited to the keys remote hosts accept. Every request needs the endpoint's API key, kept in secret storage and compared in constant time. Also adds **Copy** and **Rotate Agent Endpoint API Key**, and activates on startup so the endpoint is up before the first agent turn.
+
 ## 0.0.7
 
 ### Fixed

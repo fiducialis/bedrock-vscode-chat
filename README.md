@@ -241,8 +241,28 @@ Copilot's own context-window indicator is driven by the provider's token-count c
 
 - **Configure AWS Bedrock**: Quick access to Bedrock settings
 - **AWS Bedrock: Select Thinking Effort**: The status bar quick pick, also reachable from the command palette
+- **AWS Bedrock: Set Up Agent Endpoint for Remote Copilot Harness**: See [Remote windows](#remote-windows-codespaces-ssh-wsl-dev-containers)
+- **AWS Bedrock: Copy Agent Endpoint API Key** / **Rotate Agent Endpoint API Key**
 - **Change Bedrock Model**: Information about model selection
 - **Manage AWS Bedrock Provider**: Legacy configuration command (deprecated)
+
+### Remote windows (Codespaces, SSH, WSL, dev containers)
+
+In a local window, the Copilot harness uses this extension's models directly. In a remote window it can't: the harness runs on a **remote agent host**, which has no route to extension-provided models and only calls model endpoints itself. To cover that, the extension can serve the same models as an OpenAI Chat Completions endpoint on `127.0.0.1` inside the remote, which you register as a built-in **Custom Endpoint**. Requests go through the same code path as chat, so thinking, effort, prompt caching, token limits and reasoning replay behave the same.
+
+1. In the remote window, run **AWS Bedrock: Set Up Agent Endpoint for Remote Copilot Harness**. It enables `languageModelChatProvider.bedrock.agentEndpoint.enabled` (a machine setting, so only for this remote), starts the endpoint, copies its API key to the clipboard, and opens a document with the model entries.
+2. Choose **Open Language Models** (or run **Chat: Manage Language Models**), then **Add Models → Custom Endpoint**. Name the group `AWS Bedrock`, paste the key, and choose **Chat Completions**.
+3. In the `chatLanguageModels.json` that opens, replace the group's `models` with the entries from step 1 (**Copy Models JSON**). Keep the `apiKey` VS Code wrote: remote hosts only take keys from secret storage.
+4. Turn on `chat.agentHost.byokModels.enabled` and `chat.agentHost.byokModels.directEndpoints.enabled`, then start a Copilot harness session and pick a model from the **AWS Bedrock** group.
+
+Notes:
+
+- The endpoint listens on loopback only and every request needs its API key. **Rotate Agent Endpoint API Key** replaces it; update the group's key afterwards.
+- Don't add `modelOptions`, `requestHeaders` or `streaming` to the generated entries. Any of them keeps a model off remote agent hosts, and it silently doesn't appear.
+- The generated URL uses port `41870` (`agentEndpoint.port`). If you change the port, run the setup again.
+- The group is stored with your other language models, so it also shows in local windows, where nothing listens on that port. Use the regular Bedrock models there.
+- If your VS Code build only sends public HTTPS endpoints to remote hosts, choose **Forwarded URL** during setup and make the forwarded port public. The API key still protects it.
+- In a Codespace, VS Code may offer to forward the port. Forwarding isn't needed for the loopback route. To silence it, set `"remote.portsAttributes": { "41870": { "onAutoForward": "ignore" } }`.
 
 ### Model Selection
 
@@ -318,6 +338,7 @@ An `Invalid JSON for tool call` error with an empty snippet used to mean two cha
 - **Image/vision input requires being signed in to GitHub Copilot Chat.** When signed out (using Bedrock purely as a bring-your-own-key provider), VS Code's chat agent strips image attachments before they reach *any* model provider — so vision-capable Bedrock models will only receive the text. This is a VS Code Copilot Chat gate, not a limitation of this extension. Text and tool calling work either way.
 - **Usage details cannot be written into Copilot's own request log.** The finalized language-model provider API gives a provider no channel for feeding token counts, latency or cache statistics back into Copilot's Agent debug log. Everything the extension measures goes to the **Bedrock Chat** output channel instead. Copilot's context-window indicator is driven by the provider's token-count callback, which the extension supplies as accurately as it can.
 - **Native thinking display requires VS Code Insiders.** The thinking-part API is still proposed, and a Marketplace build cannot declare proposed APIs. Use **Thinking: Display** = `text` on a stable build.
+- **Remote Copilot harness sessions need the agent endpoint.** Remote agent hosts can't call extension-provided models, so the models only appear there through the Custom Endpoint described in [Remote windows](#remote-windows-codespaces-ssh-wsl-dev-containers). The model list there is the static one written at setup; rerun the setup to pick up newly enabled models.
 - Some models don't support streaming with tool calls simultaneously
 - Rate limits apply based on your AWS account settings
 

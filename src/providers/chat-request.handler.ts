@@ -34,6 +34,7 @@ import { ConfigurationService } from "../services/configuration.service";
 import { TokenEstimator } from "./token.estimator";
 import { UsageTracker } from "../usage-tracker";
 import type { BedrockMessage, ReasoningBlock, ToolCallFailure } from "../types";
+import type { ThinkingDisplay } from "../thinking";
 
 /**
  * How many turns of signed reasoning to keep for replay. Extended thinking with
@@ -59,6 +60,20 @@ function markReported<T extends Error>(err: T): T {
 
 function wasReported(err: unknown): boolean {
 	return Boolean(err && typeof err === "object" && (err as Record<symbol, boolean>)[REPORTED]);
+}
+
+/**
+ * Per-request adjustments for callers other than VS Code's chat, namely the
+ * agent endpoint.
+ */
+export interface ChatRequestOverrides {
+	/** How reasoning is reported, instead of the `thinking.display` setting. */
+	thinkingDisplay?: ThinkingDisplay;
+}
+
+/** What a completed request ended with, for callers that relay it elsewhere. */
+export interface ChatRequestOutcome {
+	stopReason?: string;
 }
 
 /**
@@ -111,8 +126,9 @@ export class ChatRequestHandler {
 		messages: readonly LanguageModelChatMessage[],
 		options: LanguageModelChatRequestHandleOptions,
 		progress: Progress<LanguageModelResponsePart>,
-		token: CancellationToken
-	): Promise<void> {
+		token: CancellationToken,
+		overrides: ChatRequestOverrides = {}
+	): Promise<ChatRequestOutcome | undefined> {
 		const trackingProgress: Progress<LanguageModelResponsePart> = {
 			report: (part) => {
 				try {
@@ -226,10 +242,7 @@ export class ChatRequestHandler {
 			if (resolution.conflict) {
 				const detail = describeThinkingBudgetConflict(resolution.conflict);
 				logger.error("[Chat Request Handler] Output-token limit too small for thinking", resolution.conflict);
-				void showConfigurationProblem(
-					detail,
-					actionsForTokenLimit(resolution.conflict.source === "setting")
-				);
+				void showConfigurationProblem(detail, actionsForTokenLimit(resolution.conflict.source === "setting"));
 				throw markReported(new Error(detail));
 			}
 
@@ -324,7 +337,9 @@ export class ChatRequestHandler {
 
 			logger.log("[Chat Request Handler] Processing stream events");
 			const result = await this.streamProcessor.processStream(stream, trackingProgress, token, {
-				thinkingDisplay: built.thinkingEnabled ? this.configService.getThinkingDisplay() : "hidden",
+				thinkingDisplay: built.thinkingEnabled
+					? (overrides.thinkingDisplay ?? this.configService.getThinkingDisplay())
+					: "hidden",
 			});
 			logger.log("[Chat Request Handler] Finished processing stream");
 
@@ -361,11 +376,12 @@ export class ChatRequestHandler {
 					)
 				);
 			}
+			return { stopReason: result.stopReason };
 		} catch (err) {
 			// Cancellation is not a failure and should not raise an error toast.
 			if (abortController.signal.aborted || token.isCancellationRequested) {
 				logger.log("[Chat Request Handler] Request cancelled");
-				return;
+				return undefined;
 			}
 
 			const rawMsg = err instanceof Error ? err.message : String(err);
@@ -441,9 +457,7 @@ export class ChatRequestHandler {
 		const heuristic =
 			this.tokenEstimator.estimateMessagesTokens(params.messages) +
 			this.tokenEstimator.estimateToolTokens(params.toolConfig as never) +
-			this.tokenEstimator.estimateSystemTokens(
-				(params.converted.system as Array<{ text?: string }>) ?? []
-			);
+			this.tokenEstimator.estimateSystemTokens((params.converted.system as Array<{ text?: string }>) ?? []);
 
 		if (!this.configService.isNativeTokenCountingEnabled()) {
 			return { inputTokens: heuristic, source: "heuristic" };

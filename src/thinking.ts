@@ -7,7 +7,16 @@ import { logger } from "./logger";
  * - `native`: use VS Code's thinking part when the API is present, otherwise nothing.
  * - `text`: always render it, inside a collapsed markdown block.
  */
-export type ThinkingDisplay = "hidden" | "native" | "text";
+export type ThinkingDisplay = "hidden" | "native" | "text" | "raw";
+
+/**
+ * Reasoning text reported in `raw` display mode. Internal to this extension:
+ * the agent endpoint (see `agent-endpoint/`) reports it as `reasoning_content`
+ * rather than rendering it, so it is not a part VS Code ever sees.
+ */
+export class ReasoningDeltaPart {
+	constructor(readonly value: string) {}
+}
 
 type ThinkingPartCtor = new (
 	value: string | string[],
@@ -73,6 +82,13 @@ export function createThinkingReporter(
 ): ThinkingReporter {
 	if (display === "hidden") {
 		return { delta: () => {}, end: () => {} };
+	}
+
+	if (display === "raw") {
+		return {
+			delta: (text) => progress.report(new ReasoningDeltaPart(text) as unknown as vscode.LanguageModelResponsePart),
+			end: () => {},
+		};
 	}
 
 	const Ctor = display === "native" ? getThinkingPartCtor() : null;

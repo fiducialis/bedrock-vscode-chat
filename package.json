@@ -8,7 +8,7 @@
 		"type": "git",
 		"url": "https://github.com/aristide1997/bedrock-vscode-chat"
 	},
-	"version": "0.0.7",
+	"version": "0.0.8",
 	"engines": {
 		"vscode": "^1.108.0"
 	},
@@ -205,6 +205,22 @@
 					"title": "Use Bedrock Token Counting",
 					"default": true,
 					"markdownDescription": "Ask Bedrock to count a request's input tokens with the model's own tokenizer before sending it. Exact rather than estimated, at the cost of one extra API call per turn. Disable to rely on local estimation only."
+				},
+				"languageModelChatProvider.bedrock.agentEndpoint.enabled": {
+					"type": "boolean",
+					"title": "Enable Agent Endpoint",
+					"default": false,
+					"scope": "machine",
+					"markdownDescription": "Serve your Bedrock models as an OpenAI Chat Completions endpoint on `127.0.0.1`, for the **Copilot harness on a remote agent host** (Codespaces, SSH, WSL, dev containers). Remote agent hosts can't use extension-provided models, but they can call a Custom Endpoint. Run **AWS Bedrock: Set Up Agent Endpoint for Remote Copilot Harness** to register it. Requests need the endpoint's API key, which is kept in secret storage. Not needed for local windows."
+				},
+				"languageModelChatProvider.bedrock.agentEndpoint.port": {
+					"type": "integer",
+					"title": "Agent Endpoint Port",
+					"default": 41870,
+					"minimum": 1024,
+					"maximum": 65535,
+					"scope": "machine",
+					"markdownDescription": "Loopback port of the agent endpoint (see `#languageModelChatProvider.bedrock.agentEndpoint.enabled#`). Fixed rather than random, because the Custom Endpoint group's URL names it. If you change it, run the setup command again."
 				}
 			}
 		},
@@ -239,9 +255,27 @@
 				"command": "bedrock.showConfiguration",
 				"title": "Show Effective Configuration",
 				"category": "AWS Bedrock"
+			},
+			{
+				"command": "bedrock.agentEndpoint.setup",
+				"title": "Set Up Agent Endpoint for Remote Copilot Harness",
+				"category": "AWS Bedrock"
+			},
+			{
+				"command": "bedrock.agentEndpoint.copyApiKey",
+				"title": "Copy Agent Endpoint API Key",
+				"category": "AWS Bedrock"
+			},
+			{
+				"command": "bedrock.agentEndpoint.rotateApiKey",
+				"title": "Rotate Agent Endpoint API Key",
+				"category": "AWS Bedrock"
 			}
 		]
 	},
+	"activationEvents": [
+		"onStartupFinished"
+	],
 	"main": "./out/extension.js",
 	"scripts": {
 		"vscode:prepublish": "npm run clean && npm run compile",

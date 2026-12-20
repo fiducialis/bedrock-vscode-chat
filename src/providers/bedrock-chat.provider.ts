@@ -11,7 +11,7 @@ import type {
 import { ModelService } from "../services/model.service";
 import { AuthenticationService } from "../services/authentication.service";
 import { ConfigurationService } from "../services/configuration.service";
-import { ChatRequestHandler } from "./chat-request.handler";
+import { ChatRequestHandler, type ChatRequestOutcome, type ChatRequestOverrides } from "./chat-request.handler";
 import { TokenEstimator } from "./token.estimator";
 
 /**
@@ -104,10 +104,43 @@ export class BedrockChatProvider implements LanguageModelChatProvider {
 		_token: CancellationToken
 	): Promise<LanguageModelChatInformation[]> {
 		const infos = await this.modelService.getLanguageModelChatInformation(options.silent ?? false);
+		if (infos.length > 0) {
+			this.lastModels = infos;
+		}
 		// Announce completion rather than have listeners poll: the discovered output
 		// ceilings are not knowable until this resolves.
 		this.discoveryCompleted.fire();
 		return infos;
+	}
+
+	/** The model list from the last discovery that found any models. */
+	private lastModels: LanguageModelChatInformation[] = [];
+
+	/**
+	 * The models the agent endpoint serves: the last discovered list, or a fresh
+	 * silent discovery when nothing has been discovered yet (the endpoint can be
+	 * called before the model picker ever asked).
+	 */
+	async listModels(): Promise<readonly LanguageModelChatInformation[]> {
+		if (this.lastModels.length === 0) {
+			await this.provideLanguageModelChatInformation({ silent: true }, new vscode.CancellationTokenSource().token);
+		}
+		return this.lastModels;
+	}
+
+	/**
+	 * Run a request from the agent endpoint. Same path as a chat request, so
+	 * thinking, caching, token limits and reasoning replay behave identically.
+	 */
+	async handleEndpointRequest(
+		model: LanguageModelChatInformation,
+		messages: readonly LanguageModelChatMessage[],
+		options: LanguageModelChatRequestHandleOptions,
+		progress: Progress<LanguageModelResponsePart>,
+		token: CancellationToken,
+		overrides: ChatRequestOverrides
+	): Promise<ChatRequestOutcome | undefined> {
+		return this.chatRequestHandler.handleChatRequest(model, messages, options, progress, token, overrides);
 	}
 
 	/**

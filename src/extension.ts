@@ -14,6 +14,7 @@ import { checkTokenSettings } from "./validation";
 import { minMaxTokensForEffort } from "./converters/request";
 import { showConfigurationProblem } from "./config-actions";
 import { ThinkingStatusBar } from "./status-bar";
+import { AgentEndpointController } from "./agent-endpoint/controller";
 import { logger } from "./logger";
 
 /**
@@ -56,6 +57,10 @@ export function activate(context: vscode.ExtensionContext) {
 	vscode.lm.registerLanguageModelChatProvider("bedrock", provider);
 	context.subscriptions.push(provider);
 
+	// Serves the same models over Chat Completions on loopback, for the Copilot
+	// harness on a remote agent host, which cannot reach extension providers.
+	context.subscriptions.push(new AgentEndpointController(context, provider));
+
 	const statusBar = new ThinkingStatusBar(configService);
 	context.subscriptions.push(statusBar);
 
@@ -69,7 +74,7 @@ export function activate(context: vscode.ExtensionContext) {
 	// Listen for configuration changes
 	context.subscriptions.push(
 		vscode.workspace.onDidChangeConfiguration((e) => {
-			if (!e.affectsConfiguration('languageModelChatProvider.bedrock')) {
+			if (!e.affectsConfiguration("languageModelChatProvider.bedrock")) {
 				return;
 			}
 			const modelListChanged = MODEL_LIST_SETTINGS.some((key) =>
@@ -113,7 +118,7 @@ export function activate(context: vscode.ExtensionContext) {
 
 	context.subscriptions.push(
 		vscode.commands.registerCommand("bedrock.configure", async () => {
-			await vscode.commands.executeCommand('workbench.action.openSettings', 'languageModelChatProvider.bedrock');
+			await vscode.commands.executeCommand("workbench.action.openSettings", "languageModelChatProvider.bedrock");
 		})
 	);
 
@@ -122,12 +127,12 @@ export function activate(context: vscode.ExtensionContext) {
 			// Model selection is now built into VS Code's chat interface
 			// This command provides guidance to users
 			const action = await vscode.window.showInformationMessage(
-				'Model selection is available in the VS Code chat interface. Click the model dropdown in the chat panel to select a Bedrock model.',
-				'Open Chat Settings'
+				"Model selection is available in the VS Code chat interface. Click the model dropdown in the chat panel to select a Bedrock model.",
+				"Open Chat Settings"
 			);
 
-			if (action === 'Open Chat Settings') {
-				await vscode.commands.executeCommand('workbench.action.openSettings', 'chat');
+			if (action === "Open Chat Settings") {
+				await vscode.commands.executeCommand("workbench.action.openSettings", "chat");
 			}
 		})
 	);

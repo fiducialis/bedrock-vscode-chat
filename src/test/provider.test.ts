@@ -1935,6 +1935,20 @@ suite("Bedrock Chat Provider Extension", () => {
 			{ role: "user", content: [{ text: "and now?" }] },
 		];
 
+		test("Ergo caches tools and system only, never messages", () => {
+			const out = applyCachePoints(
+				{
+					messages: convo(),
+					system: [{ text: "sys" }],
+					toolConfig: { tools: [{ toolSpec: { name: "t", description: "d", inputSchema: { json: {} } } }] },
+				},
+				getModelProfile("amazon.ergo-1.0"),
+				true
+			);
+			assert.equal(out.inserted, 2);
+			assert.ok(out.messages.every((m) => !m.content.some((c) => "cachePoint" in c)));
+		});
+
 		test("marks tools, system and the trailing pair of user messages", () => {
 			const out = applyCachePoints(
 				{

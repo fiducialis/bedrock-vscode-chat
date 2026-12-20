@@ -4,6 +4,12 @@ All notable changes to the AWS Bedrock Provider for GitHub Copilot Chat extensio
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.0.9
+
+### Fixed
+
+- **Amazon Ergo-1.0 never used prompt caching.** Its profile declared no caching support, so no cache checkpoints were sent. Ergo now gets up to 4 checkpoints, placed on tools and the system prompt only, since those are the only fields AWS lists as cacheable for it.
+
 ## 0.0.8
 
 ### Added
